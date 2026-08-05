@@ -14,7 +14,8 @@ class GameViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         
-        let scene = GameScene.newGameScene()
+        let scene = StartScene(size: view.bounds.size)
+        scene.scaleMode = SKSceneScaleMode.aspectFill
 
         // Present the scene
         let skView = self.view as! SKView
@@ -24,13 +25,28 @@ class GameViewController: UIViewController {
         skView.showsFPS = true
         skView.showsNodeCount = true
     }
+    
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let skView = self.view as? SKView {
+            if let scene = skView.scene as? GameScene {
+                scene.resizeViewport(to: skView.bounds.size, safeAreaInsets: skView.safeAreaInsets)
+            } else if let scene = skView.scene as? StartScene {
+                scene.resizeViewport(to: skView.bounds.size, safeAreaInsets: skView.safeAreaInsets)
+            } else if let scene = skView.scene as? LevelSelectScene {
+                scene.resizeViewport(to: skView.bounds.size, safeAreaInsets: skView.safeAreaInsets)
+            } else if let scene = skView.scene as? UnitGuideScene {
+                scene.resizeViewport(to: skView.bounds.size, safeAreaInsets: skView.safeAreaInsets)
+            }
+        }
+    }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            return .allButUpsideDown
-        } else {
-            return .all
-        }
+        return .landscape
+    }
+    
+    override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation {
+        return .landscapeRight
     }
 
     override var prefersStatusBarHidden: Bool {

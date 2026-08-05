@@ -18,6 +18,8 @@
 				Assets.xcassets,
 				GameScene.sks,
 				GameScene.swift,
+				TankAnimation.swift,
+				"Unit+Animation.swift",
 			);
 			target = D66B60D02FDDA9F7000F0950 /* Nekowar iOS */;
 		};

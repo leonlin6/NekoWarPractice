@@ -1,0 +1,12 @@
+{
+  "id": 4,
+  "title": "魔法の谷",
+  "subtitle": "遠距離から援護",
+  "iconName": "level_icon_4",
+  "mapBackgroundImageName": "level_select_background",
+  "battleBackgroundImageName": "battle_background_starry",
+  "playerUnits": ["cat", "tank", "ninja", "wizard"],
+  "enemyUnits": [
+    { "unit": "valleyBeast", "count": 4, "unitsPerSpawn": 1, "initialDelay": 0, "spawnInterval": 5 }
+  ]
+}

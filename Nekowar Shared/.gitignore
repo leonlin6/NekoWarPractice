@@ -1,0 +1,114 @@
+# ==========================
+# Xcode
+# ==========================
+
+## User settings
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+## Xcode build
+build/
+DerivedData/
+
+## Archives
+*.xcarchive
+
+## Swift Package Manager
+.build/
+Packages/
+Package.resolved
+
+# 如果是 App 專案，通常保留 Package.resolved
+# 若是 Library，可視情況忽略
+# !Package.resolved
+
+## Playgrounds
+timeline.xctimeline
+playground.xcworkspace
+
+# ==========================
+# CocoaPods
+# ==========================
+
+Pods/
+
+# 若是 App 專案通常保留 Podfile.lock
+# 若是 Library 可忽略
+# Podfile.lock
+
+# ==========================
+# Carthage
+# ==========================
+
+Carthage/Build/
+
+# ==========================
+# Fastlane
+# ==========================
+
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output/
+
+# ==========================
+# Firebase
+# ==========================
+
+GoogleService-Info.plist
+
+# 若要讓其他人可直接執行專案
+# 建議不要忽略這個檔案
+
+# ==========================
+# macOS
+# ==========================
+
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ==========================
+# Logs
+# ==========================
+
+*.log
+
+# ==========================
+# Temporary files
+# ==========================
+
+*.tmp
+*.temp
+*.swp
+*.swo
+
+# ==========================
+# IDE
+# ==========================
+
+.idea/
+.vscode/
+
+# ==========================
+# Archives
+# ==========================
+
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# ==========================
+# Crash logs
+# ==========================
+
+*.crash
+
+# ==========================
+# Secrets
+# ==========================
+
+.env
+.env.*

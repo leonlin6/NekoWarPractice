@@ -1,0 +1,12 @@
+{
+  "id": 5,
+  "title": "王者の城",
+  "subtitle": "最後の決戦",
+  "iconName": "level_icon_5",
+  "mapBackgroundImageName": "level_select_background",
+  "battleBackgroundImageName": "battle_background_starry",
+  "playerUnits": ["cat", "tank", "ninja", "wizard", "giant"],
+  "enemyUnits": [
+    { "unit": "enemyBrute", "count": 2, "unitsPerSpawn": 1, "initialDelay": 8, "spawnInterval": 12 }
+  ]
+}

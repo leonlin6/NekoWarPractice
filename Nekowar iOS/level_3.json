@@ -1,0 +1,12 @@
+{
+  "id": 3,
+  "title": "忍びの森",
+  "subtitle": "素早く攻めよう",
+  "iconName": "level_icon_3",
+  "mapBackgroundImageName": "level_select_background",
+  "battleBackgroundImageName": "battle_background_starry",
+  "playerUnits": ["cat", "tank", "ninja"],
+  "enemyUnits": [
+    { "unit": "forestHunter", "count": 3, "unitsPerSpawn": 1, "initialDelay": 0, "spawnInterval": 6 }
+  ]
+}

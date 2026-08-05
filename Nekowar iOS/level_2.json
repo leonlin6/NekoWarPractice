@@ -1,0 +1,12 @@
+{
+  "id": 2,
+  "title": "丘の道",
+  "subtitle": "盾役を使おう",
+  "iconName": "level_icon_2",
+  "mapBackgroundImageName": "level_select_background",
+  "battleBackgroundImageName": "battle_background_starry",
+  "playerUnits": ["cat", "tank"],
+  "enemyUnits": [
+    { "unit": "hillGuard", "count": 2, "unitsPerSpawn": 1, "initialDelay": 0, "spawnInterval": 6 }
+  ]
+}

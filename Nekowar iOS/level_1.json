@@ -1,0 +1,12 @@
+{
+  "id": 1,
+  "title": "草原入口",
+  "subtitle": "最初の戦い",
+  "iconName": "level_icon_1",
+  "mapBackgroundImageName": "level_select_background",
+  "battleBackgroundImageName": "battle_background_starry",
+  "playerUnits": ["cat"],
+  "enemyUnits": [
+    { "unit": "meadowScout", "count": 1, "unitsPerSpawn": 1, "initialDelay": 0, "spawnInterval": 0 }
+  ]
+}
