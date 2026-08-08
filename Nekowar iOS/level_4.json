@@ -7,6 +7,11 @@
   "battleBackgroundImageName": "battle_background_starry",
   "playerUnits": ["cat", "tank", "ninja", "wizard"],
   "enemyUnits": [
-    { "unit": "valleyBeast", "count": 4, "unitsPerSpawn": 1, "initialDelay": 0, "spawnInterval": 5 }
+    {
+      "unit": "valleyBeast", "count": 0, "unitsPerSpawn": 8,
+      "initialDelay": 0, "spawnInterval": 5,
+      "maxHP": 800, "attack": 70, "attackInterval": 1.0,
+      "moveSpeed": 90, "range": 65
+    }
   ]
 }

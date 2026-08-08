@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "ninja_origin.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

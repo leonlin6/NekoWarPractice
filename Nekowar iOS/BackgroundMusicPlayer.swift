@@ -22,6 +22,11 @@ final class BackgroundMusicPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     func startTitleMusic() {
+        GameOverSoundPlayer.shared.stop()
+        if playbackMode == .title, player?.isPlaying == true {
+            return
+        }
+
         stop()
         playbackMode = .title
         activateAudioSession()
@@ -29,6 +34,7 @@ final class BackgroundMusicPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     func startGamePlaylist() {
+        GameOverSoundPlayer.shared.stop()
         stop()
         playbackMode = .game
         shuffledTracks.removeAll()
@@ -37,16 +43,18 @@ final class BackgroundMusicPlayer: NSObject, AVAudioPlayerDelegate {
         play(track: openingTrack)
     }
 
-    func stop() {
+    func stop(deactivateAudioSession: Bool = true) {
         playbackMode = .stopped
         player?.delegate = nil
         player?.stop()
         player = nil
         shuffledTracks.removeAll()
-        try? AVAudioSession.sharedInstance().setActive(
-            false,
-            options: .notifyOthersOnDeactivation
-        )
+        if deactivateAudioSession {
+            try? AVAudioSession.sharedInstance().setActive(
+                false,
+                options: .notifyOthersOnDeactivation
+            )
+        }
     }
 
     private func activateAudioSession() {

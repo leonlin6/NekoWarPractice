@@ -6,6 +6,11 @@ struct EnemyUnitConfiguration: Codable {
     let unitsPerSpawn: Int
     let initialDelay: TimeInterval
     let spawnInterval: TimeInterval
+    let maxHP: Int?
+    let attack: Int?
+    let attackInterval: TimeInterval?
+    let moveSpeed: Double?
+    let range: Double?
 
     @MainActor var unitKind: UnitKind? {
         UnitKind(configurationName: unit)
@@ -16,17 +21,28 @@ struct EnemyUnitConfiguration: Codable {
         count: Int,
         unitsPerSpawn: Int = 1,
         initialDelay: TimeInterval,
-        spawnInterval: TimeInterval
+        spawnInterval: TimeInterval,
+        maxHP: Int? = nil,
+        attack: Int? = nil,
+        attackInterval: TimeInterval? = nil,
+        moveSpeed: Double? = nil,
+        range: Double? = nil
     ) {
         self.unit = unit
         self.count = count
         self.unitsPerSpawn = unitsPerSpawn
         self.initialDelay = initialDelay
         self.spawnInterval = spawnInterval
+        self.maxHP = maxHP
+        self.attack = attack
+        self.attackInterval = attackInterval
+        self.moveSpeed = moveSpeed
+        self.range = range
     }
 
     private enum CodingKeys: String, CodingKey {
         case unit, count, unitsPerSpawn, initialDelay, spawnInterval
+        case maxHP, attack, attackInterval, moveSpeed, range
     }
 
     init(from decoder: Decoder) throws {
@@ -36,6 +52,11 @@ struct EnemyUnitConfiguration: Codable {
         unitsPerSpawn = try container.decodeIfPresent(Int.self, forKey: .unitsPerSpawn) ?? 1
         initialDelay = try container.decode(TimeInterval.self, forKey: .initialDelay)
         spawnInterval = try container.decode(TimeInterval.self, forKey: .spawnInterval)
+        maxHP = try container.decodeIfPresent(Int.self, forKey: .maxHP)
+        attack = try container.decodeIfPresent(Int.self, forKey: .attack)
+        attackInterval = try container.decodeIfPresent(TimeInterval.self, forKey: .attackInterval)
+        moveSpeed = try container.decodeIfPresent(Double.self, forKey: .moveSpeed)
+        range = try container.decodeIfPresent(Double.self, forKey: .range)
     }
 }
 

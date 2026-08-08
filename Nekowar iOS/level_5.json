@@ -7,6 +7,11 @@
   "battleBackgroundImageName": "battle_background_starry",
   "playerUnits": ["cat", "tank", "ninja", "wizard", "giant"],
   "enemyUnits": [
-    { "unit": "enemyBrute", "count": 2, "unitsPerSpawn": 1, "initialDelay": 8, "spawnInterval": 12 }
+    {
+      "unit": "enemyBrute", "count": 0, "unitsPerSpawn": 1,
+      "initialDelay": 8, "spawnInterval": 12,
+      "maxHP": 1000, "attack": 100, "attackInterval": 1.7,
+      "moveSpeed": 120, "range": 100
+    }
   ]
 }

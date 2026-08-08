@@ -57,6 +57,41 @@ struct UnitKind: Hashable {
     var cooldown: TimeInterval { definition.cooldown }
     var attackEffectFrameCount: Int { definition.attackEffectFrameCount }
     var attackEffectFrameDuration: TimeInterval { definition.attackEffectFrameDuration }
+
+    var attackEffectOffsetX: CGFloat {
+        switch visualPreset {
+        case .cat: return 24
+        case .tank: return 30
+        case .ninja: return 42
+        case .wizard: return 46
+        // Mouth is about 40 pt from center; a 132 pt flame centered at 96 pt
+        // places its near edge at 30 pt, overlapping the mouth by about 10 pt.
+        case .giant: return 96
+        case .enemyGrunt: return 24
+        case .enemyBrute: return 70
+        }
+    }
+
+    var attackEffectSize: CGSize {
+        switch visualPreset {
+        case .cat: return CGSize(width: 84, height: 84)
+        case .tank: return CGSize(width: 108, height: 108)
+        case .ninja: return CGSize(width: 86, height: 86)
+        case .wizard: return CGSize(width: 112, height: 112)
+        case .giant: return CGSize(width: 132, height: 132)
+        case .enemyBrute: return CGSize(width: 132, height: 132)
+        default: return CGSize(width: 42, height: 42)
+        }
+    }
+
+    /// Whether this unit's attack hits every enemy inside a radius rather than a single target.
+    var isAreaAttacker: Bool { visualPreset == .giant }
+
+    /// AOE radius, derived from the attack animation's own effect footprint
+    /// (`attackEffectSize`) so the hit area always matches what's shown on screen.
+    var attackAreaRadius: CGFloat {
+        max(attackEffectSize.width, attackEffectSize.height) / 2
+    }
 }
 
 final class HealthBar: SKNode {
@@ -116,7 +151,6 @@ final class Unit: SKNode {
     private var lastAttackTime: TimeInterval = 0
     private var visualState: VisualState = .idle
     private var facingDirection: CGFloat = 1
-
     let body: SKNode
     private let moveBody: SKNode
     private let attackBody: SKNode
@@ -131,7 +165,7 @@ final class Unit: SKNode {
     private static let catWalkTextures = makeTextures(named: catWalkTextureNames)
     private static let catAttackTextures = makeTextures(named: catAttackTextureNames)
     private static let catWalkDisplaySize = CGSize(width: 54, height: 54)
-    private static let catWalkDisplayOffset = CGPoint(x: 0, y: 3)
+    private static let catWalkDisplayOffset = CGPoint.zero
     private static let tankWaitTextures = makeTextures(named: (1...5).map { "tank_wait_\($0)" })
     private static let tankWalkTextures = makeTextures(named: (1...3).map { "tank_walk_\($0)" })
     private static let tankAttackTextures = makeTextures(named: (1...3).map { "tank_attack_\($0)" })
@@ -162,15 +196,29 @@ final class Unit: SKNode {
     private static let soulParticleTexture = makeSoulParticleTexture()
     static var showsCombatDebugBounds = false
 
-    init(team: Team, kind: UnitKind) {
+    init(
+        team: Team,
+        kind: UnitKind,
+        enemyConfiguration: EnemyUnitConfiguration? = nil
+    ) {
         self.team = team
         self.kind = kind
-        self.maxHP = kind.maxHP
-        self.hp = kind.maxHP
-        self.attack = kind.attack
-        self.attackInterval = kind.attackInterval
-        self.moveSpeed = kind.moveSpeed
-        self.range = kind.range
+        if team == .enemy, let enemyConfiguration {
+            let resolvedMaxHP = max(1, enemyConfiguration.maxHP ?? kind.maxHP)
+            self.maxHP = resolvedMaxHP
+            self.hp = resolvedMaxHP
+            self.attack = max(0, enemyConfiguration.attack ?? kind.attack)
+            self.attackInterval = max(0, enemyConfiguration.attackInterval ?? kind.attackInterval)
+            self.moveSpeed = max(0, CGFloat(enemyConfiguration.moveSpeed ?? Double(kind.moveSpeed)))
+            self.range = max(0, CGFloat(enemyConfiguration.range ?? Double(kind.range)))
+        } else {
+            self.maxHP = kind.maxHP
+            self.hp = kind.maxHP
+            self.attack = kind.attack
+            self.attackInterval = kind.attackInterval
+            self.moveSpeed = kind.moveSpeed
+            self.range = kind.range
+        }
 
         // Visuals
         self.body = SKNode()
@@ -188,8 +236,10 @@ final class Unit: SKNode {
         self.attackSprite = Unit.firstSprite(in: attackBody)
         attackBody.isHidden = true
         self.attackEffectFrames = Unit.buildAttackEffectFrames(for: kind.visualKind)
-        self.healthBar = HealthBar(width: kind.visualKind.healthBarWidth, height: kind.visualKind.healthBarHeight)
+        self.healthBar = HealthBar(width: kind.healthBarWidth, height: kind.healthBarHeight)
         super.init()
+        moveSprite?.anchorPoint = kind.spriteAnchorPoint
+        attackSprite?.anchorPoint = kind.spriteAnchorPoint
         body.addChild(moveBody)
         body.addChild(attackBody)
         attackEffectNode.position = CGPoint(x: kind.visualKind.attackEffectOffsetX, y: 0)
@@ -200,17 +250,17 @@ final class Unit: SKNode {
             attackEffectNode.addChild(frame)
         }
         body.addChild(attackEffectNode)
-        body.setScale(kind.visualKind.visualScale)
+        body.setScale(kind.visualScale)
         addChild(body)
         if Unit.showsCombatDebugBounds {
-            let hitRange = SKShapeNode(rectOf: kind.visualKind.combatSize)
+            let hitRange = SKShapeNode(rectOf: kind.combatSize)
             hitRange.strokeColor = team == .player ? .systemBlue : .systemRed
             hitRange.fillColor = hitRange.strokeColor.withAlphaComponent(0.10)
             hitRange.lineWidth = 2
             hitRange.zPosition = 100
             addChild(hitRange)
         }
-        healthBar.position = CGPoint(x: 0, y: kind.visualKind.healthBarOffsetY)
+        healthBar.position = CGPoint(x: 0, y: kind.healthBarOffsetY)
         addChild(healthBar)
         playIdle()
     }
@@ -403,6 +453,11 @@ final class Unit: SKNode {
     }
 
     private static func buildAttackEffectFrames(for kind: UnitKind) -> [SKNode] {
+        if kind == .cat {
+            return (1...5).compactMap { index in
+                makeAssetEffectFrame(named: "cat_attack_effect_\(index)", size: kind.attackEffectSize)
+            }
+        }
         if kind == .enemyBrute {
             return (1...5).compactMap { index in
                 makeAssetEffectFrame(named: "enemy_brute_attack_effect_\(index)", size: kind.attackEffectSize)
@@ -594,11 +649,6 @@ final class Unit: SKNode {
             playEnemyBruteWaitAnimation()
         }
         body.removeAllActions()
-        let bob = SKAction.sequence([
-            SKAction.moveBy(x: 0, y: 1.5, duration: 0.3),
-            SKAction.moveBy(x: 0, y: -1.5, duration: 0.3)
-        ])
-        body.run(SKAction.repeatForever(bob))
     }
 
     func playWalk(direction: CGFloat) {
@@ -621,11 +671,6 @@ final class Unit: SKNode {
         } else if kind.visualPreset == .enemyBrute {
             playEnemyBruteWalkAnimation()
         }
-        let walk = SKAction.sequence([
-            SKAction.moveBy(x: 0, y: 1.5, duration: 0.2),
-            SKAction.moveBy(x: 0, y: -1.5, duration: 0.2)
-        ])
-        body.run(SKAction.repeatForever(walk))
     }
 
     func playAttackStance(direction: CGFloat) {
@@ -1165,7 +1210,7 @@ final class Unit: SKNode {
         guard let moveSprite else { return }
         moveSprite.texture = texture
         moveSprite.size = size ?? kind.artSize
-        moveSprite.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        moveSprite.anchorPoint = kind.spriteAnchorPoint
         moveSprite.position = position
         moveSprite.setScale(1)
     }
@@ -1219,24 +1264,40 @@ final class Unit: SKNode {
     }
 
     private func playAttackEffect() {
-        attackEffectNode.removeAllActions()
-        attackEffectNode.isHidden = false
-        attackEffectFrames.forEach { $0.isHidden = true }
+        guard let worldParent = parent else { return }
+
+        let fixedWorldPosition = worldParent.convert(
+            attackEffectNode.position,
+            from: body
+        )
+        let worldEffectNode = SKNode()
+        worldEffectNode.position = fixedWorldPosition
+        worldEffectNode.xScale = body.xScale
+        worldEffectNode.yScale = body.yScale
+        worldEffectNode.zRotation = body.zRotation
+        worldEffectNode.zPosition = zPosition + attackEffectNode.zPosition
+
+        let worldEffectFrames = attackEffectFrames.compactMap {
+            $0.copy() as? SKNode
+        }
+        guard !worldEffectFrames.isEmpty else { return }
+        for frame in worldEffectFrames {
+            frame.isHidden = true
+            worldEffectNode.addChild(frame)
+        }
+        worldParent.addChild(worldEffectNode)
 
         var actions: [SKAction] = []
-        for frame in attackEffectFrames {
-            actions.append(SKAction.run { [weak self, weak frame] in
-                guard let self, let frame else { return }
-                self.attackEffectFrames.forEach { $0.isHidden = true }
+        for frame in worldEffectFrames {
+            actions.append(SKAction.run { [weak frame] in
+                guard let frame else { return }
+                worldEffectFrames.forEach { $0.isHidden = true }
                 frame.isHidden = false
             })
             actions.append(SKAction.wait(forDuration: kind.attackEffectFrameDuration))
         }
-        actions.append(SKAction.run { [weak self] in
-            self?.attackEffectFrames.forEach { $0.isHidden = true }
-            self?.attackEffectNode.isHidden = true
-        })
-        attackEffectNode.run(SKAction.sequence(actions))
+        actions.append(SKAction.removeFromParent())
+        worldEffectNode.run(SKAction.sequence(actions))
     }
 
     private func playGiantAttackEffect() {
@@ -1299,32 +1360,23 @@ final class Unit: SKNode {
         if hp == 0 { die() }
     }
 
-    var combatHalfWidth: CGFloat {
-        kind.combatWidth / 2
-    }
-
     var imageHalfWidth: CGFloat {
         kind.artSize.width * kind.visualScale / 2
     }
 
-    func attackDistance(to other: Unit, facing direction: CGFloat) -> CGFloat {
-        let frontEdgeX = position.x + direction * combatHalfWidth
-        return abs(other.position.x - frontEdgeX)
+    var placementScaleMultiplier: CGFloat {
+        kind.sizeMultiplier
     }
 
-    func attackDistanceToImageEdge(
-        to other: Unit,
-        facing direction: CGFloat,
-        insetTowardCenter: CGFloat
-    ) -> CGFloat {
-        let frontEdgeX = position.x + direction * combatHalfWidth
-        let targetHalfWidth = max(other.imageHalfWidth - insetTowardCenter, 0)
-        let targetNearEdgeX = other.position.x - direction * targetHalfWidth
-        return abs(targetNearEdgeX - frontEdgeX)
+    func attackDistance(to other: Unit, facing direction: CGFloat) -> CGFloat {
+        // Both teams measure the empty horizontal gap between the two rendered images.
+        let frontEdgeX = position.x + direction * imageHalfWidth
+        let targetNearEdgeX = other.position.x - direction * other.imageHalfWidth
+        return max(0, (targetNearEdgeX - frontEdgeX) * direction)
     }
 
     func receivingAttackPoint(from _: CGPoint) -> CGPoint {
-        position
+        CGPoint(x: position.x, y: position.y + kind.visualCenterOffsetY)
     }
 
     func die() {
@@ -1367,7 +1419,7 @@ final class Unit: SKNode {
 
         let emitter = SKEmitterNode()
         emitter.particleTexture = Unit.soulParticleTexture
-        emitter.position = position
+        emitter.position = CGPoint(x: position.x, y: position.y + kind.visualCenterOffsetY)
         emitter.zPosition = zPosition + 2
         emitter.particleBirthRate = 55
         emitter.numParticlesToEmit = 75
@@ -1497,11 +1549,48 @@ private extension UnitKind {
         }
     }
 
+    // Per-unit-definition size override (e.g. same enemyBrute art reused at different
+    // scales across levels). Defaults to 1 so every other preset is unaffected.
+    var sizeMultiplier: CGFloat {
+        CGFloat(definition.visualScale ?? 1.0)
+    }
+
     var visualScale: CGFloat {
         switch visualPreset {
-        case .enemyBrute: return 2.35
+        case .enemyBrute: return 2.35 * sizeMultiplier
         default: return 1
         }
+    }
+
+    /// Estimated foot position measured upward from the bottom edge of the
+    /// source art. Unit.position.y is the shared lane/ground baseline.
+    /// Keep these values centralized so each unit can be visually tuned later.
+    var footAnchorY: CGFloat {
+        switch visualPreset {
+        case .cat: return 0.13        // About 33 px on the 256 px walk frames.
+        case .tank: return 0.035      // About 9 px; wait/walk frames vary by pose.
+        case .ninja: return 0.12      // About 31 px on the 256 px walk frames.
+        case .wizard: return 0.07     // About 18 px on the 256 px walk frames.
+        case .giant: return 0.06      // About 14 px on the 236 px source canvas.
+        case .enemyGrunt: return 0.10 // Procedural fallback; no current PNG asset.
+        case .enemyBrute: return 0.02 // About 5 px on the 265 px wait frames.
+        }
+    }
+
+    var spriteAnchorPoint: CGPoint {
+        CGPoint(x: 0.5, y: footAnchorY)
+    }
+
+    var renderedArtHeight: CGFloat {
+        artSize.height * visualScale
+    }
+
+    var visualCenterOffsetY: CGFloat {
+        renderedArtHeight * (0.5 - footAnchorY)
+    }
+
+    var visualTopOffsetY: CGFloat {
+        renderedArtHeight * (1 - footAnchorY)
     }
 
     var combatWidth: CGFloat {
@@ -1511,7 +1600,7 @@ private extension UnitKind {
         case .ninja: return 57
         case .wizard: return 53
         case .giant: return 117
-        case .enemyBrute: return 265
+        case .enemyBrute: return 265 * sizeMultiplier
         case .enemyGrunt: return artSize.width * visualScale
         }
     }
@@ -1523,7 +1612,7 @@ private extension UnitKind {
         case .ninja: return 57
         case .wizard: return 69
         case .giant: return 124
-        case .enemyBrute: return 256
+        case .enemyBrute: return 256 * sizeMultiplier
         case .enemyGrunt: return artSize.height * visualScale
         }
     }
@@ -1534,7 +1623,7 @@ private extension UnitKind {
 
     var healthBarWidth: CGFloat {
         switch visualPreset {
-        case .enemyBrute: return 96
+        case .enemyBrute: return 96 * sizeMultiplier
         default: return 28
         }
     }
@@ -1547,40 +1636,10 @@ private extension UnitKind {
     }
 
     var healthBarOffsetY: CGFloat {
-        switch visualPreset {
-        case .cat: return 34
-        case .tank: return 48
-        case .ninja: return 44
-        case .wizard: return 46
-        case .giant: return 70
-        case .enemyBrute: return 58
-        default: return 22
-        }
-    }
-
-    var attackEffectOffsetX: CGFloat {
-        switch visualPreset {
-        case .cat: return 24
-        case .tank: return 30
-        case .ninja: return 42
-        case .wizard: return 46
-        // Mouth is about 40 pt from center; a 132 pt flame centered at 96 pt
-        // places its near edge at 30 pt, overlapping the mouth by about 10 pt.
-        case .giant: return 96
-        case .enemyGrunt: return 24
-        case .enemyBrute: return 70
-        }
-    }
-
-    var attackEffectSize: CGSize {
-        switch visualPreset {
-        case .tank: return CGSize(width: 108, height: 108)
-        case .ninja: return CGSize(width: 86, height: 86)
-        case .wizard: return CGSize(width: 112, height: 112)
-        case .giant: return CGSize(width: 132, height: 132)
-        case .enemyBrute: return CGSize(width: 132, height: 132)
-        default: return CGSize(width: 42, height: 42)
-        }
+        let padding: CGFloat = visualPreset == .enemyBrute
+            ? 8 * sizeMultiplier
+            : 5
+        return visualTopOffsetY + padding
     }
 
     var playerColor: SKColor {

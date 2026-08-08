@@ -267,7 +267,6 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     private let towerZPosition: CGFloat = 2_000
     private let unitBaseZPosition: CGFloat = 10_000
     private let unitButtonZPosition: CGFloat = 20_000
-    private let playerAttackEdgeInset: CGFloat = 50
     private let baseSize = CGSize(width: 40, height: 120)
     private var lastTouchX: CGFloat?
     private var didPan = false
@@ -279,15 +278,18 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     private let incomePerTick: Int = 3
 
     private var unitCooldowns: [UnitKind: TimeInterval] = [:]
-    private var enemySpawnSchedule: [(time: TimeInterval, kind: UnitKind)] = []
+    private var enemySpawnSchedule: [(
+        time: TimeInterval,
+        kind: UnitKind,
+        laneIndex: Int,
+        configuration: EnemyUnitConfiguration
+    )] = []
     private var battleElapsedTime: TimeInterval = 0
     private var pendingEnemyBruteBurstThresholds: [CGFloat] = [0.75, 0.50, 0.25]
     private let enemyBruteBurstDamage = 500
+    private let attackDistanceTolerance: CGFloat = 0.5
 
     private var lastUpdateTime: TimeInterval = 0
-    private var nextPlayerLaneIndex = 0
-    private var nextEnemyLaneIndex = 0
-
     private var gameState: GameState = .playing
     private var isGameOver = false
 
@@ -331,7 +333,7 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private var laneSpacing: CGFloat {
-        min(max(baseRoadHeight * 0.10, 10), 16)
+        max(baseRoadHeight * 0.10, 30)
     }
 
     private var laneOffsets: [CGFloat] {
@@ -881,46 +883,53 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
         unitCooldowns[kind] = kind.cooldown
 
         let u = Unit(team: Team.player, kind: kind)
-        placeUnit(u, x: playerBase.position.x - 20, laneIndex: nextLaneIndex(for: .player))
+        placeUnit(
+            u,
+            x: playerBase.position.x - 20,
+            laneIndex: Int.random(in: 0..<laneOffsets.count)
+        )
         addChild(u)
         u.playWalk(direction: -1)
     }
 
-    private func spawnEnemy(kind: UnitKind) {
-        let u = Unit(team: Team.enemy, kind: kind)
-        let spawnOffset: CGFloat = kind.visualPreset == .enemyBrute ? 82 : 20
-        let laneIndex = kind.visualPreset == .enemyBrute ? 2 : nextLaneIndex(for: .enemy)
-        placeUnit(u, x: enemyBase.position.x + spawnOffset, laneIndex: laneIndex)
+    private func spawnEnemy(
+        kind: UnitKind,
+        laneIndex: Int,
+        configuration: EnemyUnitConfiguration
+    ) {
+        let u = Unit(
+            team: Team.enemy,
+            kind: kind,
+            enemyConfiguration: configuration
+        )
+        let spawnOffset: CGFloat = kind.visualPreset == .enemyBrute
+            ? 82 * u.placementScaleMultiplier
+            : 20
+        let batchSpawnJitterX: CGFloat = configuration.unitsPerSpawn > 1
+            ? CGFloat.random(in: -10...10)
+            : 0
+        let batchSpawnJitterY: CGFloat = configuration.unitsPerSpawn > 1
+            ? CGFloat.random(in: -5...5)
+            : 0
+        placeUnit(
+            u,
+            x: enemyBase.position.x + spawnOffset + batchSpawnJitterX,
+            laneIndex: laneIndex,
+            yOffset: batchSpawnJitterY
+        )
         addChild(u)
         u.playWalk(direction: 1)
     }
 
-    private func nextLaneIndex(for team: Team) -> Int {
-        switch team {
-        case .player:
-            let laneIndex = nextPlayerLaneIndex
-            nextPlayerLaneIndex = (nextPlayerLaneIndex + 1) % laneOffsets.count
-            return laneIndex
-        case .enemy:
-            let laneIndex = nextEnemyLaneIndex
-            nextEnemyLaneIndex = (nextEnemyLaneIndex + 1) % laneOffsets.count
-            return laneIndex
-        }
-    }
-
-    private func placeUnit(_ unit: Unit, x: CGFloat, laneIndex: Int) {
-        let unitYOffset: CGFloat
-        switch unit.kind.visualPreset {
-        case .giant:
-            unitYOffset = 15
-        case .enemyBrute:
-            unitYOffset = 91.6
-        default:
-            unitYOffset = 0
-        }
-        let y = laneY + laneOffsets[laneIndex] + unitYOffset
-        unit.position = CGPoint(x: x, y: y)
-        unit.zPosition = unitBaseZPosition - y
+    private func placeUnit(
+        _ unit: Unit,
+        x: CGFloat,
+        laneIndex: Int,
+        yOffset: CGFloat = 0
+    ) {
+        let lanePositionY = laneY + laneOffsets[laneIndex] + yOffset
+        unit.position = CGPoint(x: x, y: lanePositionY)
+        unit.zPosition = unitBaseZPosition - lanePositionY
     }
 
     // MARK: - Update Loop
@@ -999,19 +1008,40 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func prepareEnemySpawnSchedule() {
-        enemySpawnSchedule = levelConfiguration.enemyUnits.flatMap { configuration -> [(time: TimeInterval, kind: UnitKind)] in
+        var schedule: [(
+            time: TimeInterval,
+            kind: UnitKind,
+            laneIndex: Int,
+            configuration: EnemyUnitConfiguration
+        )] = []
+        let delayBetweenUnits: TimeInterval = 0
+
+        for configuration in levelConfiguration.enemyUnits {
             guard let kind = configuration.unitKind,
                   !kind.isPlayerSummon,
-                  configuration.count > 0 else { return [] }
+                  configuration.count > 0 else { continue }
+
             let unitsPerSpawn = max(1, configuration.unitsPerSpawn)
-            return (0..<configuration.count).map { index in
-                (
-                    time: max(0, configuration.initialDelay)
-                        + Double(index / unitsPerSpawn) * max(0, configuration.spawnInterval),
-                    kind: kind
-                )
+            let batchCount = Int(ceil(Double(configuration.count) / Double(unitsPerSpawn)))
+
+            for batchIndex in 0..<batchCount {
+                let firstUnitIndex = batchIndex * unitsPerSpawn
+                let unitsInBatch = min(unitsPerSpawn, configuration.count - firstUnitIndex)
+                let batchStartTime = max(0, configuration.initialDelay)
+                    + Double(batchIndex) * max(0, configuration.spawnInterval)
+
+                for memberIndex in 0..<unitsInBatch {
+                    schedule.append((
+                        time: batchStartTime + Double(memberIndex + 1) * delayBetweenUnits,
+                        kind: kind,
+                        laneIndex: Int.random(in: 0..<laneOffsets.count),
+                        configuration: configuration
+                    ))
+                }
             }
-        }.sorted { $0.time < $1.time }
+        }
+
+        enemySpawnSchedule = schedule.sorted { $0.time < $1.time }
         battleElapsedTime = 0
     }
 
@@ -1019,7 +1049,11 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
         battleElapsedTime += dt
         while let next = enemySpawnSchedule.first, next.time <= battleElapsedTime {
             enemySpawnSchedule.removeFirst()
-            spawnEnemy(kind: next.kind)
+            spawnEnemy(
+                kind: next.kind,
+                laneIndex: next.laneIndex,
+                configuration: next.configuration
+            )
         }
     }
 
@@ -1031,13 +1065,19 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
 
             let targetInRange = units
                 .filter { other in
-                    other.team != u.team
-                        && !other.isDead
-                        && attackDistance(for: u, to: other, facing: direction) <= u.range
+                    canAttackUnit(
+                        attacker: u,
+                        target: other,
+                        direction: direction
+                    )
                 }
                 .min { lhs, rhs in
-                    attackDistance(for: u, to: lhs, facing: direction)
-                        < attackDistance(for: u, to: rhs, facing: direction)
+                    prefersTarget(
+                        lhs,
+                        over: rhs,
+                        for: u,
+                        direction: direction
+                    )
                 }
 
             if let target = targetInRange {
@@ -1046,15 +1086,18 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
                 if u.canAttack(at: currentTime) {
                     let hitPoint = target.receivingAttackPoint(from: u.position)
                     u.didAttack(at: currentTime, targetPosition: hitPoint)
-                    target.takeDamage(u.attack)
-                    showFloatingDamage(amount: u.attack, at: hitPoint)
-                    triggerEnemyBruteBurstsIfNeeded(for: target)
+                    if u.kind.isAreaAttacker {
+                        performAreaAttack(from: u, direction: targetDirection, among: units)
+                    } else {
+                        target.takeDamage(u.attack)
+                        showFloatingDamage(amount: u.attack, at: hitPoint)
+                        triggerEnemyBruteBurstsIfNeeded(for: target)
+                    }
                 }
                 continue
             }
 
-            let baseDistance = (base.position.x - u.position.x) * direction
-            if baseDistance > 0 && baseDistance <= u.range {
+            if canAttackBase(attacker: u, base: base, direction: direction) {
                 u.playAttackStance(direction: direction)
                 if u.canAttack(at: currentTime) {
                     u.didAttack(at: currentTime, targetPosition: base.position)
@@ -1071,32 +1114,116 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
                     return dx > 0
                 }
                 .min { lhs, rhs in
-                    attackDistance(for: u, to: lhs, facing: direction)
-                        < attackDistance(for: u, to: rhs, facing: direction)
+                    u.attackDistance(to: lhs, facing: direction)
+                        < u.attackDistance(to: rhs, facing: direction)
                 }
 
             u.playWalk(direction: direction)
             var nextX = u.position.x + direction * u.moveSpeed * CGFloat(dt)
 
             if let target = closestOpponentAhead {
-                let targetEdgeInset = u.team == .player
-                    ? max(target.imageHalfWidth - playerAttackEdgeInset, 0)
-                    : 0
-                let stopX = target.position.x
-                    - direction * (u.range + u.combatHalfWidth + targetEdgeInset)
+                let stopX = stoppingXBeforeUnit(
+                    attacker: u,
+                    target: target,
+                    direction: direction
+                )
                 nextX = direction < 0 ? max(nextX, stopX) : min(nextX, stopX)
             }
 
-            if u.team == Team.player {
-                u.position.x = max(nextX, enemyBase.position.x + u.range)
-            } else {
-                u.position.x = min(nextX, playerBase.position.x - u.range)
+            let baseStopX = stoppingXBeforeBase(
+                attacker: u,
+                base: base,
+                direction: direction
+            )
+            nextX = direction < 0 ? max(nextX, baseStopX) : min(nextX, baseStopX)
+            u.position.x = nextX
+        }
+    }
+
+    private func canAttackUnit(
+        attacker: Unit,
+        target: Unit,
+        direction: CGFloat
+    ) -> Bool {
+        guard target.team != attacker.team, !target.isDead else { return false }
+        let centerDistance = (target.position.x - attacker.position.x) * direction
+        guard centerDistance > 0 else { return false }
+        return attacker.attackDistance(to: target, facing: direction)
+            <= attacker.range + attackDistanceTolerance
+    }
+
+    private func prefersTarget(
+        _ lhs: Unit,
+        over rhs: Unit,
+        for attacker: Unit,
+        direction: CGFloat
+    ) -> Bool {
+        if attacker.team == .enemy {
+            let lhsIsTank = lhs.kind == .tank
+            let rhsIsTank = rhs.kind == .tank
+            if lhsIsTank != rhsIsTank {
+                return lhsIsTank
             }
+        }
+
+        return attacker.attackDistance(to: lhs, facing: direction)
+            < attacker.attackDistance(to: rhs, facing: direction)
+    }
+
+    private func canAttackBase(
+        attacker: Unit,
+        base: BaseNode,
+        direction: CGFloat
+    ) -> Bool {
+        let centerDistance = (base.position.x - attacker.position.x) * direction
+        guard centerDistance > 0 else { return false }
+        let edgeDistance = max(
+            0,
+            centerDistance - attacker.imageHalfWidth - base.combatHalfWidth
+        )
+        return edgeDistance <= attacker.range + attackDistanceTolerance
+    }
+
+    private func stoppingXBeforeUnit(
+        attacker: Unit,
+        target: Unit,
+        direction: CGFloat
+    ) -> CGFloat {
+        target.position.x
+            - direction * (attacker.range + attacker.imageHalfWidth + target.imageHalfWidth)
+    }
+
+    private func stoppingXBeforeBase(
+        attacker: Unit,
+        base: BaseNode,
+        direction: CGFloat
+    ) -> CGFloat {
+        base.position.x
+            - direction * (attacker.range + attacker.imageHalfWidth + base.combatHalfWidth)
+    }
+
+    private func performAreaAttack(from attacker: Unit, direction: CGFloat, among units: [Unit]) {
+        let impactPoint = CGPoint(
+            x: attacker.position.x + direction * attacker.kind.attackEffectOffsetX,
+            y: attacker.position.y
+        )
+        let radius = attacker.kind.attackAreaRadius
+        let targets = units.filter { other in
+            other.team != attacker.team
+                && !other.isDead
+                && hypot(other.position.x - impactPoint.x, other.position.y - impactPoint.y) <= radius
+        }
+        for target in targets {
+            let hitPoint = target.receivingAttackPoint(from: attacker.position)
+            target.takeDamage(attacker.attack)
+            showFloatingDamage(amount: attacker.attack, at: hitPoint)
+            triggerEnemyBruteBurstsIfNeeded(for: target)
         }
     }
 
     private func triggerEnemyBruteBurstsIfNeeded(for brute: Unit) {
-        guard brute.kind.visualPreset == .enemyBrute else { return }
+        guard levelConfiguration.id == 5,
+              brute.kind == .enemyBrute else { return }
 
         let healthRatio = CGFloat(brute.hp) / CGFloat(max(brute.maxHP, 1))
         let crossedThresholds = pendingEnemyBruteBurstThresholds.filter {
@@ -1111,6 +1238,7 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func performEnemyBruteFullFieldAttack(from brute: Unit) {
+        run(SKAction.playSoundFileNamed("MEOWSOUND.m4a", waitForCompletion: false))
         playEnemyBruteFullFieldAttackEffect(at: brute.position)
 
         let targets = children.compactMap { $0 as? Unit }.filter {
@@ -1174,21 +1302,6 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
         ]))
     }
 
-    private func attackDistance(
-        for attacker: Unit,
-        to target: Unit,
-        facing direction: CGFloat
-    ) -> CGFloat {
-        if attacker.team == .player {
-            return attacker.attackDistanceToImageEdge(
-                to: target,
-                facing: direction,
-                insetTowardCenter: playerAttackEdgeInset
-            )
-        }
-        return attacker.attackDistance(to: target, facing: direction)
-    }
-
     private func showFloatingDamage(amount: Int, at position: CGPoint) {
         let label = SKLabelNode(fontNamed: "Avenir-Heavy")
         label.text = "-\(amount)"
@@ -1217,8 +1330,11 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
         isGameOver = true
         gameState = .gameOver
         gameOverVictory = victory
+        BackgroundMusicPlayer.shared.stop(deactivateAudioSession: false)
         if victory {
             newlyUnlockedLevelID = LevelProgressStore.shared.complete(levelID: levelConfiguration.id)
+        } else {
+            GameOverSoundPlayer.shared.play()
         }
         setGameplayUIHidden(true)
 

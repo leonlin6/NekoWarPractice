@@ -12,6 +12,17 @@ final class UnitGuideScene: SKScene {
     private var detailPage: DetailPage = .profile
     private var detailNode: SKNode?
     private var isReturning = false
+    private weak var profileScrollContent: SKNode?
+    private weak var profileScrollThumb: SKShapeNode?
+    private var profileScrollViewport: CGRect = .zero
+    private var profileScrollViewportHeight: CGFloat = 0
+    private var profileScrollThumbTravel: CGFloat = 0
+    private var profileScrollThumbTopY: CGFloat = 0
+    private var profileScrollMaxOffset: CGFloat = 0
+    private var profileScrollOffset: CGFloat = 0
+    private var profileScrollStartY: CGFloat?
+    private var profileScrollStartOffset: CGFloat = 0
+    private var profileScrollDidMove = false
 
     private var playerDefinitions: [UnitDefinition] {
         UnitDefinitionCatalog.playerDefinitions
@@ -43,6 +54,7 @@ final class UnitGuideScene: SKScene {
     }
 
     private func rebuildScene() {
+        resetProfileScroll()
         removeAllChildren()
         backgroundColor = SKColor(red: 0.16, green: 0.25, blue: 0.34, alpha: 1)
         addBackground()
@@ -300,6 +312,29 @@ final class UnitGuideScene: SKScene {
             portrait.addChild(icon)
         }
 
+        let textLeft = contentLeft + portraitRadius * 2 + 24
+        let textRight = panelSize.width / 2 - 42
+        let textTop = panelSize.height / 2 - 120
+        let textBottom = -panelSize.height / 2 + 28
+        let viewportSize = CGSize(
+            width: max(textRight - textLeft, 120),
+            height: max(textTop - textBottom, 1)
+        )
+        let viewportCenter = CGPoint(
+            x: textLeft + viewportSize.width / 2,
+            y: textBottom + viewportSize.height / 2
+        )
+
+        let crop = SKCropNode()
+        crop.position = viewportCenter
+        let mask = SKSpriteNode(color: .white, size: viewportSize)
+        crop.maskNode = mask
+        root.addChild(crop)
+
+        let scrollContent = SKNode()
+        scrollContent.position.y = viewportSize.height / 2
+        crop.addChild(scrollContent)
+
         let introduction = SKLabelNode(fontNamed: "HiraginoSans-W3")
         introduction.text = definition.introductionText
         introduction.fontSize = min(max(panelSize.height * 0.048, 15), 20)
@@ -307,12 +342,82 @@ final class UnitGuideScene: SKScene {
         introduction.horizontalAlignmentMode = .left
         introduction.verticalAlignmentMode = .top
         introduction.numberOfLines = 0
-        introduction.preferredMaxLayoutWidth = max(panelSize.width - portraitRadius * 2 - 88, 120)
-        introduction.position = CGPoint(
-            x: contentLeft + portraitRadius * 2 + 24,
-            y: panelSize.height / 2 - 120
+        introduction.preferredMaxLayoutWidth = viewportSize.width
+        introduction.position = CGPoint(x: -viewportSize.width / 2, y: 0)
+        scrollContent.addChild(introduction)
+
+        var contentHeight = introduction.calculateAccumulatedFrame().height
+        if definition.id == UnitKind.ninja.id, let originImage = UIImage(named: "ninja_origin") {
+            let spacing: CGFloat = 16
+            let imageWidth = viewportSize.width
+            let imageHeight = imageWidth * originImage.size.height / max(originImage.size.width, 1)
+            let origin = SKSpriteNode(texture: SKTexture(image: originImage))
+            origin.size = CGSize(width: imageWidth, height: imageHeight)
+            origin.position = CGPoint(x: 0, y: -contentHeight - spacing - imageHeight / 2)
+            scrollContent.addChild(origin)
+            contentHeight += spacing + imageHeight
+        }
+
+        profileScrollContent = scrollContent
+        profileScrollViewportHeight = viewportSize.height
+        profileScrollMaxOffset = max(contentHeight - viewportSize.height, 0)
+        profileScrollViewport = CGRect(
+            x: root.position.x + textLeft,
+            y: root.position.y + textBottom,
+            width: viewportSize.width + 28,
+            height: viewportSize.height
         )
-        root.addChild(introduction)
+
+        guard profileScrollMaxOffset > 0 else { return }
+
+        let track = SKShapeNode(
+            rectOf: CGSize(width: 5, height: viewportSize.height),
+            cornerRadius: 2.5
+        )
+        track.fillColor = SKColor.black.withAlphaComponent(0.16)
+        track.strokeColor = .clear
+        track.position = CGPoint(x: textRight + 14, y: viewportCenter.y)
+        root.addChild(track)
+
+        let thumbHeight = max(28, viewportSize.height * viewportSize.height / contentHeight)
+        let thumb = SKShapeNode(
+            rectOf: CGSize(width: 7, height: thumbHeight),
+            cornerRadius: 3.5
+        )
+        thumb.fillColor = SKColor(red: 0.16, green: 0.55, blue: 0.74, alpha: 0.9)
+        thumb.strokeColor = .clear
+        thumb.position.x = track.position.x
+        root.addChild(thumb)
+        profileScrollThumb = thumb
+        profileScrollThumbTravel = viewportSize.height - thumbHeight
+        profileScrollThumbTopY = viewportCenter.y + profileScrollThumbTravel / 2
+        updateProfileScroll(to: 0)
+    }
+
+    private func resetProfileScroll() {
+        profileScrollContent = nil
+        profileScrollThumb = nil
+        profileScrollViewport = .zero
+        profileScrollViewportHeight = 0
+        profileScrollThumbTravel = 0
+        profileScrollThumbTopY = 0
+        profileScrollMaxOffset = 0
+        profileScrollOffset = 0
+        profileScrollStartY = nil
+        profileScrollStartOffset = 0
+        profileScrollDidMove = false
+    }
+
+    private func updateProfileScroll(to proposedOffset: CGFloat) {
+        guard profileScrollMaxOffset > 0 else { return }
+        profileScrollOffset = min(max(proposedOffset, 0), profileScrollMaxOffset)
+        profileScrollContent?.position.y = profileScrollViewportHeight / 2 + profileScrollOffset
+
+        let progress = profileScrollOffset / profileScrollMaxOffset
+        profileScrollThumb?.position = CGPoint(
+            x: profileScrollThumb?.position.x ?? 0,
+            y: profileScrollThumbTopY - progress * profileScrollThumbTravel
+        )
     }
 
     private func addAbilitiesPage(for definition: UnitDefinition, to root: SKNode, panelSize: CGSize) {
@@ -334,9 +439,14 @@ final class UnitGuideScene: SKScene {
             ("召喚費用", "\(definition.cost)"),
             ("クールタイム", String(format: "%.2f 秒", definition.cooldown))
         ]
+        let descriptionBottom = -panelSize.height / 2 + 22
+        let descriptionHeight = min(100, max(68, panelSize.height * 0.26))
+        let descriptionTop = descriptionBottom + descriptionHeight
         let statTop = panelSize.height * 0.12
-        let rowHeight = min(36, panelSize.height * 0.105)
         let columns = 2
+        let rowCount = Int(ceil(Double(stats.count) / Double(columns)))
+        let availableRowSpacing = (statTop - descriptionTop - 14) / CGFloat(max(rowCount - 1, 1))
+        let rowHeight = min(36, max(18, availableRowSpacing))
         let columnWidth = (panelSize.width - 56) / CGFloat(columns)
         for (index, stat) in stats.enumerated() {
             let column = index % columns
@@ -360,14 +470,131 @@ final class UnitGuideScene: SKScene {
             value.position = CGPoint(x: x + columnWidth - 16, y: y)
             root.addChild(value)
         }
+
+        let descriptionBox = SKShapeNode(
+            rectOf: CGSize(width: panelSize.width - 56, height: descriptionHeight),
+            cornerRadius: 12
+        )
+        descriptionBox.fillColor = SKColor.black.withAlphaComponent(0.07)
+        descriptionBox.strokeColor = SKColor.black.withAlphaComponent(0.22)
+        descriptionBox.lineWidth = 1.5
+        descriptionBox.position.y = descriptionBottom + descriptionHeight / 2
+        root.addChild(descriptionBox)
+
+        let descriptionTitle = SKLabelNode(fontNamed: "HiraginoSans-W6")
+        descriptionTitle.text = "能力説明"
+        descriptionTitle.fontSize = 13
+        descriptionTitle.fontColor = .darkGray
+        descriptionTitle.horizontalAlignmentMode = .left
+        descriptionTitle.verticalAlignmentMode = .top
+        descriptionTitle.position = CGPoint(x: contentLeft + 12, y: descriptionTop - 9)
+        root.addChild(descriptionTitle)
+
+        let descriptionTextLeft = contentLeft + 12
+        let descriptionTextRight = panelSize.width / 2 - 52
+        let descriptionTextBottom = descriptionBottom + 8
+        let descriptionTextTop = descriptionTop - 28
+        let descriptionViewportSize = CGSize(
+            width: max(descriptionTextRight - descriptionTextLeft, 100),
+            height: max(descriptionTextTop - descriptionTextBottom, 1)
+        )
+        let descriptionViewportCenter = CGPoint(
+            x: descriptionTextLeft + descriptionViewportSize.width / 2,
+            y: descriptionTextBottom + descriptionViewportSize.height / 2
+        )
+
+        let descriptionCrop = SKCropNode()
+        descriptionCrop.position = descriptionViewportCenter
+        descriptionCrop.maskNode = SKSpriteNode(color: .white, size: descriptionViewportSize)
+        root.addChild(descriptionCrop)
+
+        let descriptionContent = SKNode()
+        descriptionContent.position.y = descriptionViewportSize.height / 2
+        descriptionCrop.addChild(descriptionContent)
+
+        let description = SKLabelNode(fontNamed: "HiraginoSans-W3")
+        description.text = definition.abilityDescriptionText
+        description.fontSize = min(15, max(12, panelSize.height * 0.040))
+        description.fontColor = SKColor(white: 0.18, alpha: 1)
+        description.horizontalAlignmentMode = .left
+        description.verticalAlignmentMode = .top
+        description.numberOfLines = 0
+        description.preferredMaxLayoutWidth = descriptionViewportSize.width
+        description.position = CGPoint(x: -descriptionViewportSize.width / 2, y: 0)
+        descriptionContent.addChild(description)
+
+        let descriptionContentHeight = description.calculateAccumulatedFrame().height
+        let descriptionMaxOffset = max(descriptionContentHeight - descriptionViewportSize.height, 0)
+        guard descriptionMaxOffset > 0 else { return }
+
+        profileScrollContent = descriptionContent
+        profileScrollViewportHeight = descriptionViewportSize.height
+        profileScrollMaxOffset = descriptionMaxOffset
+        profileScrollViewport = CGRect(
+            x: root.position.x + descriptionTextLeft,
+            y: root.position.y + descriptionTextBottom,
+            width: descriptionViewportSize.width + 28,
+            height: descriptionViewportSize.height
+        )
+
+        let descriptionTrack = SKShapeNode(
+            rectOf: CGSize(width: 5, height: descriptionViewportSize.height),
+            cornerRadius: 2.5
+        )
+        descriptionTrack.fillColor = SKColor.black.withAlphaComponent(0.16)
+        descriptionTrack.strokeColor = .clear
+        descriptionTrack.position = CGPoint(
+            x: panelSize.width / 2 - 40,
+            y: descriptionViewportCenter.y
+        )
+        root.addChild(descriptionTrack)
+
+        let descriptionThumbHeight = max(
+            24,
+            descriptionViewportSize.height * descriptionViewportSize.height / descriptionContentHeight
+        )
+        let descriptionThumb = SKShapeNode(
+            rectOf: CGSize(width: 7, height: descriptionThumbHeight),
+            cornerRadius: 3.5
+        )
+        descriptionThumb.fillColor = SKColor(red: 0.16, green: 0.55, blue: 0.74, alpha: 0.9)
+        descriptionThumb.strokeColor = .clear
+        descriptionThumb.position.x = descriptionTrack.position.x
+        root.addChild(descriptionThumb)
+        profileScrollThumb = descriptionThumb
+        profileScrollThumbTravel = descriptionViewportSize.height - descriptionThumbHeight
+        profileScrollThumbTopY = descriptionViewportCenter.y + profileScrollThumbTravel / 2
+        updateProfileScroll(to: 0)
     }
 
     private func formatNumber(_ value: Double) -> String {
         value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
     }
 
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first, profileScrollMaxOffset > 0 else { return }
+        let location = touch.location(in: self)
+        guard profileScrollViewport.contains(location) else { return }
+        profileScrollStartY = location.y
+        profileScrollStartOffset = profileScrollOffset
+        profileScrollDidMove = false
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first, let startY = profileScrollStartY else { return }
+        let delta = touch.location(in: self).y - startY
+        if abs(delta) > 4 { profileScrollDidMove = true }
+        updateProfileScroll(to: profileScrollStartOffset + delta)
+    }
+
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first, !isReturning else { return }
+        if profileScrollStartY != nil {
+            let didScroll = profileScrollDidMove
+            profileScrollStartY = nil
+            profileScrollDidMove = false
+            if didScroll { return }
+        }
         let touchedNodes = nodes(at: touch.location(in: self))
         if touchedNodes.contains(where: { nodeOrAncestor($0, hasName: "guide_back") }) {
             isReturning = true
@@ -394,6 +621,11 @@ final class UnitGuideScene: SKScene {
             rebuildScene()
             return
         }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        profileScrollStartY = nil
+        profileScrollDidMove = false
     }
 
     private func nodeOrAncestor(_ node: SKNode, hasName name: String) -> Bool {

@@ -9,10 +9,12 @@ final class BaseNode: SKNode {
 
     private static let imageScale: CGFloat = 1.6
     private static let imageVerticalOffset: CGFloat = -15
+    private static let combatHorizontalInset: CGFloat = 12
 
     let team: Team
     private(set) var hp: Int
     let maxHP: Int
+    let combatHalfWidth: CGFloat
     private let body: SKNode
     private let healthBar = HealthBar(width: 80, height: 6)
     private let hitShakeActionKey = "baseHitShake"
@@ -24,6 +26,13 @@ final class BaseNode: SKNode {
         self.team = team
         self.maxHP = 500
         self.hp = 500
+        let renderedHalfWidth: CGFloat = usesImageAsset
+            ? size.width * 1.8 * BaseNode.imageScale / 2
+            : size.width * 1.65 / 2 + 2
+        self.combatHalfWidth = max(
+            renderedHalfWidth - BaseNode.combatHorizontalInset,
+            0
+        )
         self.body = BaseNode.makeBody(team: team, size: size)
         super.init()
         addChild(body)
